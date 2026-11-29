@@ -331,6 +331,20 @@ the command cannot mint a version by accident; the notes are the newest
 `verifyReleaseCmd` immutability guard in the callers' `.releaserc.json` keeps
 the next automatic run from touching that version again.
 
+A recovered version does not reach PyPI on its own. The caller's `pypi` job
+runs only when the `release` job reports `published`, which a hand-made
+Release never does. Its files also carry no attestation from this workflow,
+so the job would refuse them anyway. Upload them by hand with the steps in
+the caller's `CONTRIBUTING.md`, which apply these checks before `twine`
+runs:
+
+- `sha256sum --check --strict SHA256SUMS` passes;
+- every `*.whl` and `*.tar.gz` is listed in `SHA256SUMS` by its exact name;
+- the upload stops at the first failed step.
+
+`gh attestation verify` cannot apply here, because these files have no
+attestations. A hand upload also carries no PEP 740 attestations on PyPI.
+
 ### Concurrency
 
 `concurrency: release-${{ github.repository }}` with `cancel-in-progress:
