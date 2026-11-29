@@ -265,6 +265,14 @@ approval by a required reviewer, or a re-run, still works days later:
           skip-existing: true
 ```
 
+This job is for public callers only. The attest job runs only for public
+repositories, so a private caller's Release has no attestations, and
+`gh attestation verify` fails before anything is uploaded. That is on
+purpose: the job fails closed rather than publish files it cannot trace to
+this workflow. A Release cut while the repository was private can still go to
+PyPI by hand; each plugin repository's `CONTRIBUTING.md` gives the checked
+upload steps.
+
 The `uses:` job must still grant `id-token: write` for the attest job; the
 `pypi` job asks for its own. PyPI checks the run's OIDC token against a trusted
 publisher configured for each package, which must name
