@@ -10,13 +10,31 @@
 // functions, which YAML cannot express. .mjs specifically:
 // wagoid/commitlint-github-action rejects a .js configFile.
 
-// Dependabot titles its commits `chore(deps): Bump ...` (the prefix comes from
-// .github/dependabot.yml, the capital B is Dependabot's own, against
-// subject-case) and fills the body with release-note links far past
+// Dependabot writes its own commit message and cannot be told to wrap it: a
+// subject such as `chore(deps): Bump ...` (the capital B is Dependabot's own,
+// against subject-case) and a body of release-note links far past
 // body-max-line-length. Neither is configurable, so these commits would fail
-// the lint on every Dependabot pull request. The match is on the whole
-// `chore(deps): Bump ` prefix: `chore(deps): update ...` is still linted.
-const DEPENDABOT_BUMP = /^chore\(deps\): Bump \S/;
+// the lint on every Dependabot pull request.
+//
+// Skip a commit only when the whole message has Dependabot's shape: its subject
+// (`Bump ...`, or `<type>(deps): Bump ...` once it copies the repository's
+// Conventional Commits style), its `updated-dependencies:` block, and its
+// sign-off as the last line and the only one. Text quoted from a Dependabot
+// commit into a person's commit does not end that commit alone: the DCO puts
+// the person's own sign-off after it, so their commit is still linted.
+const DEPENDABOT_SUBJECT = /^(?:[a-z]+\(deps(?:-dev)?\): )?[Bb]ump \S/;
+const DEPENDABOT_SIGNOFF = "Signed-off-by: dependabot[bot] <support@github.com>";
+
+function isDependabotCommit(message) {
+  const lines = message.trimEnd().split(/\r?\n/);
+  const signOffs = lines.filter((line) => line.startsWith("Signed-off-by:"));
+  return (
+    DEPENDABOT_SUBJECT.test(lines[0]) &&
+    lines.includes("updated-dependencies:") &&
+    signOffs.length === 1 &&
+    lines.at(-1) === DEPENDABOT_SIGNOFF
+  );
+}
 
 // Scopes are free-form, so nobody has to look up a list: one or more
 // comma-separated names (ci, deps, release-tools), each lower-case letters,
@@ -46,7 +64,7 @@ export default {
 
   plugins: [{ rules: { "scope-format": scopeFormat } }],
 
-  ignores: [(message) => DEPENDABOT_BUMP.test(message.split("\n")[0])],
+  ignores: [(message) => isDependabotCommit(message)],
 
   rules: {
     // Any scope, in one shape: see SCOPE above.
