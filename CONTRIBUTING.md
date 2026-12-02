@@ -63,8 +63,8 @@ The plugin repositories call `plugin-release.yml` by a full commit SHA, and the
 workflow checks out `release-tools/` at that same SHA. Merging a pull request
 here therefore changes no caller: it takes effect in a plugin repository only
 when that repository bumps its pin, in a pull request reviewed there. The
-workflow receives the callers' `RELEASE_TOKEN`, so review a change to it as
-code that runs with that token. Keep the [README](README.md), which states the
+workflow receives the callers' release App key and mints write tokens with
+it, so review a change to it as code that runs with that credential. Keep the [README](README.md), which states the
 inputs, secrets and permissions, in step with the workflow, and pin every
 action by its full commit SHA with a version comment.
 

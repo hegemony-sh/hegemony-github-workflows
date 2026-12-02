@@ -38,7 +38,7 @@ jobs:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@<commit-sha> # main
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
@@ -71,17 +71,17 @@ dependency lockfile together.
 | `python-version` | `"3.12"` | Handed to `actions/setup-python`. |
 | `uv-version` | `"0.9.28"` | Handed to `astral-sh/setup-uv`. Keep it equal to the caller's `ci.yml` pin so the release refreshes `uv.lock` with the resolver CI validated. |
 | `node-version` | `"24"` | Runs semantic-release. The `release-tools` lockfile needs 22.22.2 or later on the 22 line, or 24.15 or later. |
-| `release-app-client-id` | `""` | Client ID of the organisation's release GitHub App (`hegemony-release`). Set, each job that needs a release credential mints a short-lived installation token of the App, limited to the calling repository and to `contents: write`, and revoked when the job ends. Empty, the workflow falls back to `RELEASE_TOKEN`. Callers pass `vars.RELEASE_APP_CLIENT_ID`. |
+| `release-app-client-id` | required | Client ID of the organization's release GitHub App (`hegemony-release`). Each job that needs a release credential mints a short-lived installation token of the App, limited to the calling repository and to `contents: write`, and revoked when the job ends. Callers pass `vars.RELEASE_APP_CLIENT_ID`. |
 
 ### Secrets
 
 | Secret | Required | Purpose |
 |---|---|---|
-| `RELEASE_APP_PRIVATE_KEY` | when `release-app-client-id` is set | Private key of the release App. The App must be installed on the caller and be a bypass actor of every ruleset on the caller's `main`: the built-in `GITHUB_TOKEN` cannot bypass rulesets, even with `contents: write`, and a release commit or Release made with it would not trigger other workflows. semantic-release pushes the release commit and tag and creates the GitHub Release with the App's token, and the publish job publishes the Release with it. |
-| `RELEASE_TOKEN` | while `release-app-client-id` is empty | Being retired. A PAT with `contents: read+write` on the caller, whose owner is a bypass actor of the caller's `main` rulesets, used in place of the App token. |
+| `RELEASE_APP_PRIVATE_KEY` | yes | Private key of the release App. The App must be installed on the caller and be a bypass actor of every ruleset on the caller's `main`: the built-in `GITHUB_TOKEN` cannot bypass rulesets, even with `contents: write`, and a release commit or Release made with it would not trigger other workflows. semantic-release pushes the release commit and tag and creates the GitHub Release with the App's token, and the publish job publishes the Release with it. |
 
-The workflow fails fast, with a message that says what to add, when neither
-credential arrives, or when the client ID is set and the key is empty.
+The workflow fails fast, with a message that says what to add, when the
+client ID or the key arrives empty (GitHub passes an empty string for a
+variable or secret the caller does not have).
 `release-tools/` is fetched from this repository with the job's own
 `GITHUB_TOKEN`, which can read it because the repository is public; the release
 credential never reaches this repository.
@@ -89,7 +89,8 @@ credential never reaches this repository.
 ### Permissions
 
 The workflow declares `permissions: {}` and each job asks for what it needs:
-`contents: write` for the release job; `id-token: write`,
+`contents: read` for the release job, which only checks out the caller (the
+release commit, tag and Release are made with the App token); `id-token: write`,
 `attestations: write` and `artifact-metadata: write` (the storage record
 `actions/attest` v4 creates) for the attest job only. The publish job asks for
 nothing: it works with the release credential. A called workflow can
