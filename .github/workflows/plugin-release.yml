@@ -39,15 +39,12 @@ on:
         default: "24"
       release-app-client-id:
         description: >-
-          Client ID of the organisation's release GitHub App. When set, every
-          job that needs a release credential mints a short-lived installation
-          token of the App, limited to the calling repository and to
-          contents: write, and RELEASE_APP_PRIVATE_KEY is required. When
-          empty, RELEASE_TOKEN is used, as before. Callers pass
-          vars.RELEASE_APP_CLIENT_ID.
+          Client ID of the organization's release GitHub App. Every job that
+          needs a release credential mints a short-lived installation token
+          of the App, limited to the calling repository and to
+          contents: write. Callers pass vars.RELEASE_APP_CLIENT_ID.
         type: string
-        required: false
-        default: ""
+        required: true
     outputs:
       released:
         description: '"true" when this run cut a release, else "false".'
@@ -68,18 +65,13 @@ on:
       RELEASE_APP_PRIVATE_KEY:
         description: >-
           Private key of the release GitHub App named by
-          release-app-client-id. Required when that input is set.
-        required: false
-      RELEASE_TOKEN:
-        description: >-
-          Being retired in favour of the release GitHub App. Used only while
-          release-app-client-id is empty: a PAT whose owner is a bypass actor
-          of the caller's main ruleset (the built-in GITHUB_TOKEN cannot
-          bypass rulesets, even with contents: write).
-        required: false
+          release-app-client-id. The App is a bypass actor of the caller's
+          main rulesets; the built-in GITHUB_TOKEN cannot bypass rulesets,
+          even with contents: write.
+        required: true
 
 # Nothing by default; each job states what it needs. The caller must grant at
-# least the union (contents: write, id-token: write, attestations: write,
+# least the union (contents: read, id-token: write, attestations: write,
 # artifact-metadata: write) on its `uses:` job, because a called workflow can
 # only narrow what it is given.
 permissions: {}
@@ -100,31 +92,25 @@ jobs:
     # sharing that runner user.
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The built-in token only reads: it checks out the caller. The release
+    # commit, tag and GitHub Release are made with the App token.
     permissions:
-      contents: write # push the release commit and tag, create the Release
+      contents: read # check out the caller
     outputs:
       released: ${{ steps.outcome.outputs.released }}
       version: ${{ steps.outcome.outputs.version }}
     steps:
-      # The App when its client ID is set, else RELEASE_TOKEN. A caller that
-      # maps a secret the repository does not have passes an empty string,
-      # which GitHub does not flag, so check here, with a message that says
+      # A caller that maps a variable or secret the repository does not have
+      # passes an empty string, which GitHub does not flag even for a
+      # required input or secret, so check here, with a message that says
       # what to add, rather than fail deep inside a later step.
-      - name: Choose the release credential
-        id: credential
+      - name: Check the release App credentials
         env:
           CLIENT_ID: ${{ inputs.release-app-client-id }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          if [ -n "$CLIENT_ID" ]; then
-            if [ -z "$APP_KEY" ]; then
-              echo "::error::release-app-client-id is set but RELEASE_APP_PRIVATE_KEY is empty. Add the App's private key as a repository or organization secret and pass it in the caller's secrets: block."
-              exit 1
-            fi
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$RELEASE_TOKEN" ]; then
-            echo "::error::No release credential. Pass release-app-client-id and RELEASE_APP_PRIVATE_KEY (or, while it is being retired, RELEASE_TOKEN) in the caller's with: and secrets: blocks."
+          if [ -z "$CLIENT_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::error::The release App credentials are empty. Pass vars.RELEASE_APP_CLIENT_ID as release-app-client-id and secrets.RELEASE_APP_PRIVATE_KEY in the caller's with: and secrets: blocks, and make sure both exist at organization or repository level."
             exit 1
           fi
 
@@ -133,7 +119,6 @@ jobs:
       # ends. The App is a bypass actor of the caller's main rulesets.
       - name: Mint the release App token
         id: app-token
-        if: steps.credential.outputs.app == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ inputs.release-app-client-id }}
@@ -204,12 +189,12 @@ jobs:
       # token anywhere on disk: everything installed above is already in place.
       - name: Configure Git credentials
         env:
-          RELEASE_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${RELEASE_TOKEN}@github.com/${REPOSITORY}.git"
+          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${REPOSITORY}.git"
 
       # The caller's .releaserc.json drives everything from here: refusing a
       # version whose Release already exists, the version bump, uv.lock
@@ -226,7 +211,7 @@ jobs:
           tools="$GITHUB_WORKSPACE/.hegemony-release-tools/release-tools"
           "$tools/node_modules/.bin/semantic-release" --extends "$tools/release-notes.mjs"
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
 
       - name: Record release outcome
         id: outcome
@@ -324,25 +309,17 @@ jobs:
     outputs:
       published: ${{ steps.done.outputs.published }}
     steps:
-      # The App when its client ID is set, else RELEASE_TOKEN. A caller that
-      # maps a secret the repository does not have passes an empty string,
-      # which GitHub does not flag, so check here, with a message that says
+      # A caller that maps a variable or secret the repository does not have
+      # passes an empty string, which GitHub does not flag even for a
+      # required input or secret, so check here, with a message that says
       # what to add, rather than fail deep inside a later step.
-      - name: Choose the release credential
-        id: credential
+      - name: Check the release App credentials
         env:
           CLIENT_ID: ${{ inputs.release-app-client-id }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          if [ -n "$CLIENT_ID" ]; then
-            if [ -z "$APP_KEY" ]; then
-              echo "::error::release-app-client-id is set but RELEASE_APP_PRIVATE_KEY is empty. Add the App's private key as a repository or organization secret and pass it in the caller's secrets: block."
-              exit 1
-            fi
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          elif [ -z "$RELEASE_TOKEN" ]; then
-            echo "::error::No release credential. Pass release-app-client-id and RELEASE_APP_PRIVATE_KEY (or, while it is being retired, RELEASE_TOKEN) in the caller's with: and secrets: blocks."
+          if [ -z "$CLIENT_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::error::The release App credentials are empty. Pass vars.RELEASE_APP_CLIENT_ID as release-app-client-id and secrets.RELEASE_APP_PRIVATE_KEY in the caller's with: and secrets: blocks, and make sure both exist at organization or repository level."
             exit 1
           fi
 
@@ -351,7 +328,6 @@ jobs:
       # ends. The App is a bypass actor of the caller's main rulesets.
       - name: Mint the release App token
         id: app-token
-        if: steps.credential.outputs.app == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ inputs.release-app-client-id }}
@@ -365,7 +341,7 @@ jobs:
       - name: Check whether the Release is still a draft
         id: state
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
           VERSION: ${{ needs.release.outputs.version }}
         run: |
@@ -387,7 +363,7 @@ jobs:
       - name: Attach the provenance bundle
         if: steps.state.outputs.draft == 'true' && needs.attest.result == 'success'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
           VERSION: ${{ needs.release.outputs.version }}
         run: |
@@ -403,7 +379,7 @@ jobs:
       - name: Publish the Release
         if: steps.state.outputs.draft == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPOSITORY: ${{ github.repository }}
           VERSION: ${{ needs.release.outputs.version }}
         run: gh release edit "v${VERSION}" --repo "$REPOSITORY" --draft=false
