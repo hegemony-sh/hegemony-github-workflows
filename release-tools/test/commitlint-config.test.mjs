@@ -43,4 +43,8 @@ test("a commit that only looks like Dependabot's is linted", () => {
   assert.equal(ignored(`${DEPENDABOT.trimEnd()}\n${PERSON}\n`), false);
   assert.equal(ignored(DEPENDABOT.replace("chore(deps): Bump astral-sh/setup-uv", "feat: setup-uv")), false);
   assert.equal(ignored(DEPENDABOT.replace("updated-dependencies:", "dependencies:")), false);
+  // Git reads trailer names in any case, so a lowercase sign-off is a second one.
+  const lines = DEPENDABOT.trimEnd().split("\n");
+  lines.splice(-1, 0, PERSON.toLowerCase());
+  assert.equal(ignored(`${lines.join("\n")}\n`), false);
 });
