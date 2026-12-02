@@ -42,8 +42,10 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
+    with:
+      release-app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
     secrets:
-      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 ```
 
 The job's check runs show up as `Release / Semantic Release` and, on public
@@ -52,7 +54,7 @@ repositories that released something, `Release / Attest Release Assets`.
 ### Pinning
 
 Callers reference this workflow by a full commit SHA, never by branch: the
-called code receives `RELEASE_TOKEN` and the release job's write permission,
+called code receives the release credential and the release job's write permission,
 so what runs must be exactly what was reviewed. The trailing `# main` comment
 says which branch the pin was taken from. A change merged here changes no
 caller: it reaches one only when that caller bumps the SHA in its `release.yml`,
@@ -69,15 +71,20 @@ dependency lockfile together.
 | `python-version` | `"3.12"` | Handed to `actions/setup-python`. |
 | `uv-version` | `"0.9.28"` | Handed to `astral-sh/setup-uv`. Keep it equal to the caller's `ci.yml` pin so the release refreshes `uv.lock` with the resolver CI validated. |
 | `node-version` | `"24"` | Runs semantic-release. The `release-tools` lockfile needs 22.22.2 or later on the 22 line, or 24.15 or later. |
+| `release-app-client-id` | `""` | Client ID of the organisation's release GitHub App (`hegemony-release`). Set, each job that needs a release credential mints a short-lived installation token of the App, limited to the calling repository and to `contents: write`, and revoked when the job ends. Empty, the workflow falls back to `RELEASE_TOKEN`. Callers pass `vars.RELEASE_APP_CLIENT_ID`. |
 
 ### Secrets
 
 | Secret | Required | Purpose |
 |---|---|---|
-| `RELEASE_TOKEN` | yes | PAT (or GitHub App token) with `contents: read+write` on the caller and `contents: read` on this repository, whose owner is a bypass actor of the caller's `main` ruleset. The workflow fetches `release-tools/` from here with it, and semantic-release pushes the release commit and tag with it and creates the GitHub Release with it. The built-in `GITHUB_TOKEN` cannot bypass rulesets, even with `contents: write`, and a release commit pushed with it would not trigger other workflows. |
+| `RELEASE_APP_PRIVATE_KEY` | when `release-app-client-id` is set | Private key of the release App. The App must be installed on the caller and be a bypass actor of every ruleset on the caller's `main`: the built-in `GITHUB_TOKEN` cannot bypass rulesets, even with `contents: write`, and a release commit or Release made with it would not trigger other workflows. semantic-release pushes the release commit and tag and creates the GitHub Release with the App's token, and the publish job publishes the Release with it. |
+| `RELEASE_TOKEN` | while `release-app-client-id` is empty | Being retired. A PAT with `contents: read+write` on the caller, whose owner is a bypass actor of the caller's `main` rulesets, used in place of the App token. |
 
-The workflow fails fast, with a message that says what to add, when the
-secret arrives empty.
+The workflow fails fast, with a message that says what to add, when neither
+credential arrives, or when the client ID is set and the key is empty.
+`release-tools/` is fetched from this repository with the job's own
+`GITHUB_TOKEN`, which can read it because the repository is public; the release
+credential never reaches this repository.
 
 ### Permissions
 
@@ -85,7 +92,7 @@ The workflow declares `permissions: {}` and each job asks for what it needs:
 `contents: write` for the release job; `id-token: write`,
 `attestations: write` and `artifact-metadata: write` (the storage record
 `actions/attest` v4 creates) for the attest job only. The publish job asks for
-nothing: it works with `RELEASE_TOKEN`. A called workflow can
+nothing: it works with the release credential. A called workflow can
 only narrow what its caller grants, so the caller's `uses:` job must grant the
 union shown above.
 
@@ -111,7 +118,7 @@ semantic-release core, the `commit-analyzer`, `release-notes-generator`,
 `conventional-changelog-conventionalcommits` preset, which is what makes a
 bare `feat!:` / `fix!:` count as a breaking change; the default angular preset
 does not parse the marker); and only then `origin` re-pointed at an
-`x-access-token` URL built from `RELEASE_TOKEN`. Nothing installed can read
+`x-access-token` URL built from the release credential. Nothing installed can read
 the token: it is written after every install, and package lifecycle scripts
 never run. A `.releaserc.json` may only name plugins and presets from that
 lockfile.
@@ -147,7 +154,7 @@ release, OpenSSF Scorecard's Signed-Releases among them, look only at its
 assets. So semantic-release creates the GitHub Release as a draft
 (`draftRelease: true` in `release-tools/release-notes.mjs`), and the publish
 job attaches the same Sigstore bundle as `<repo>-<version>.intoto.jsonl` and
-only then publishes the Release, with `RELEASE_TOKEN` so that the caller's
+only then publishes the Release, with the release credential so that the caller's
 `release: published` workflows run. The order matters: the plugin
 repositories use immutable releases, and an immutable release takes no new
 assets once it is published. On a private caller the publish job publishes
