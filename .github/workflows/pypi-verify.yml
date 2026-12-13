@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Shared check, run after a plugin repository's PyPI upload: PyPI must serve
+# every wheel and sdist of the published GitHub Release, with the Release's
+# sha256. The upload uses skip-existing, so a run that uploaded nothing still
+# passes; this check is what says the files on PyPI are the released ones.
+# A file with no PEP 740 provenance (uploaded by hand) is a warning. PyPI's
+# API can lag the upload, so a file not listed yet is asked for again, a
+# bounded number of times. README.md in this repository states the contract.
+#
+# Unlike the upload, this needs no OIDC token, so it can live here: a caller
+# runs it as a job of its own after its `pypi` job, and nothing but the
+# upload ever holds the token.
+
+name: PyPI Verify
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          The released version without the leading v: the plugin-release.yml
+          `version` output.
+        type: string
+        required: true
+      python-version:
+        description: Python version handed to actions/setup-python.
+        type: string
+        required: false
+        default: "3.12"
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Check PyPI serves the released files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # download the Release's SHA256SUMS
+    steps:
+      # The check comes from this repository at the workflow's own commit
+      # (job.workflow_repository and job.workflow_sha), as plugin-release.yml
+      # does with release-tools/, so a caller's pin moves the workflow and its
+      # script together. This repository is public, so the job's own token
+      # can read it; nothing is persisted.
+      - name: Check out the PyPI check
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          token: ${{ github.token }}
+          path: .hegemony-pypi-check
+          sparse-checkout: pypi-check
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      # SHA256SUMS of the published Release, not of the run's one-day
+      # artifact, so a re-run days later still works. -I keeps the caller's
+      # environment and working directory out of the interpreter's path.
+      - name: Compare PyPI with the Release's SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::the version input is empty; pass needs.release.outputs.version"
+            exit 1
+          fi
+          gh release download "v${VERSION}" --repo "$REPOSITORY" --dir "$RUNNER_TEMP" \
+            --pattern SHA256SUMS --clobber
+          python3 -I .hegemony-pypi-check/pypi-check/verify_pypi_release.py \
+            "$RUNNER_TEMP/SHA256SUMS"
