@@ -95,6 +95,48 @@ def test_a_file_pypi_lists_late_is_asked_for_again_a_bounded_number_of_times() -
     assert calls == [JSON_URL] * 3
 
 
+def test_many_missing_files_share_one_bounded_wait() -> None:
+    # 12 files over 6 projects, none ever listed: the wait does not grow with
+    # the number of files, and each listing is read once per round.
+    files = {
+        f"hegemony_plugin_{n}-0.1.0{suffix}": "a" * 64
+        for n in range(6)
+        for suffix in ("-py3-none-any.whl", ".tar.gz")
+    }
+    calls: list[str] = []
+    sleeps: list[float] = []
+
+    def get(url: str) -> bytes | None:
+        calls.append(url)
+        return None
+
+    errors, _ = vpr.verify(files, get=get, attempts=6, delay=10, sleep=sleeps.append)
+    assert len(errors) == 12
+    assert sleeps == [10] * 5
+    assert len(calls) == 6 * 6
+    assert len(set(calls)) == 6
+
+
+def test_a_round_stops_asking_for_a_project_once_its_files_are_listed() -> None:
+    other_wheel = "hegemony_audit_sink_sdk-0.1.0-py3-none-any.whl"
+    other_url = "https://pypi.org/pypi/hegemony-audit-sink-sdk/0.1.0/json"
+    files = {WHEEL: "a" * 64, other_wheel: "b" * 64}
+    calls: list[str] = []
+    late = [None, _pypi({other_wheel: "b" * 64})]
+
+    def get(url: str) -> bytes | None:
+        calls.append(url)
+        if url == JSON_URL:
+            return _pypi({WHEEL: "a" * 64})
+        if url == other_url:
+            return late.pop(0)
+        return b"{}"
+
+    assert vpr.verify(files, get=get, attempts=4, sleep=lambda _: None) == ([], [])
+    assert calls.count(JSON_URL) == 1
+    assert calls.count(other_url) == 2
+
+
 def test_no_provenance_is_a_warning() -> None:
     files = {WHEEL: "a" * 64}
     answers = {JSON_URL: _pypi(files)}

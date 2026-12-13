@@ -12,8 +12,8 @@ SHA256SUMS of the published GitHub Release.
 
 For every wheel and sdist SHA256SUMS lists, PyPI's JSON API must list the
 file under its project and version with the same sha256. PyPI's API can lag
-an upload by a little, so a file not listed yet is asked for again, at most
-``--attempts`` times. A file with no PEP 740 provenance on PyPI is a warning:
+an upload by a little, so files not listed yet are asked for again, in at
+most ``--attempts`` rounds shared by the whole release. A file with no PEP 740 provenance on PyPI is a warning:
 a file uploaded by hand has none, and a re-run that skips files already on
 PyPI cannot add it.
 
@@ -79,27 +79,42 @@ def verify(
     delay: float = 10,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[list[str], list[str]]:
-    """(errors, warnings) for the files against what PyPI serves."""
+    """(errors, warnings) for the files against what PyPI serves.
+
+    The waiting is shared, not per file: each round reads the listing of every
+    project and version that still misses a file, once, and at most
+    ``attempts`` rounds run, so a release with many missing files still ends
+    within ``(attempts - 1) * delay`` seconds of sleep.
+    """
     errors: list[str] = []
     warnings: list[str] = []
+    served: dict[str, str | None] = {}
+    missing = sorted(files)
+    for attempt in range(attempts):
+        if not missing:
+            break
+        if attempt:
+            sleep(delay)
+        listings: dict[tuple[str, str], dict[str, str | None]] = {}
+        for filename in missing:
+            key = project_and_version(filename)
+            if key not in listings:
+                body = get(f"{PYPI}/pypi/{key[0]}/{key[1]}/json")
+                listings[key] = {
+                    item.get("filename"): item.get("digests", {}).get("sha256")
+                    for item in (json.loads(body).get("urls", []) if body else [])
+                }
+            if filename in listings[key]:
+                served[filename] = listings[key][filename]
+        missing = [name for name in missing if name not in served]
     for filename, digest in sorted(files.items()):
         project, version = project_and_version(filename)
-        served = None
-        for attempt in range(attempts):
-            if attempt:
-                sleep(delay)
-            body = get(f"{PYPI}/pypi/{project}/{version}/json")
-            listed = {
-                item.get("filename"): item.get("digests", {}).get("sha256")
-                for item in (json.loads(body).get("urls", []) if body else [])
-            }
-            if filename in listed:
-                served = listed[filename]
-                break
-        if served is None:
+        if filename not in served:
             errors.append(f"{filename}: not on PyPI under {project} {version}")
-        elif served != digest:
-            errors.append(f"{filename}: PyPI's sha256 {served} is not the release's {digest}")
+        elif served[filename] != digest:
+            errors.append(
+                f"{filename}: PyPI's sha256 {served[filename]} is not the release's {digest}"
+            )
         elif get(f"{PYPI}/integrity/{project}/{version}/{filename}/provenance") is None:
             warnings.append(f"{filename}: on PyPI with no PEP 740 provenance")
     return errors, warnings
