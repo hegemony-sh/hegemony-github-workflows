@@ -12,9 +12,9 @@ Reusable GitHub Actions workflows shared by the Hegemony repositories.
 ## `plugin-release.yml` — release a plugin repository on merge to `main`
 
 `.github/workflows/plugin-release.yml` is the release-on-merge pipeline of the
-four plugin repositories (`hegemony-inventory-plugins`,
-`hegemony-notification-plugins`, `hegemony-secret-plugins`,
-`hegemony-step-plugins`). It is the same approach the host platform uses in
+five plugin repositories (`hegemony-audit-sink-plugins`,
+`hegemony-inventory-plugins`, `hegemony-notification-plugins`,
+`hegemony-secret-plugins`, `hegemony-step-plugins`). It is the same approach the host platform uses in
 its own `release.yml`: [semantic-release](https://semantic-release.gitbook.io/)
 reads the Conventional Commits since the last tag, derives the next version,
 and only then bumps, builds, commits, tags and publishes. When nothing since
@@ -315,6 +315,10 @@ still goes out on its own, and the `pypi` job waits until a reviewer approves
 it. Leave "Prevent self-review" off when the person who merges is also the
 only reviewer.
 
+`skip-existing` also means a run that uploaded nothing passes. Run
+[`pypi-verify.yml`](#pypi-verifyyml--check-what-pypi-serves) after the `pypi`
+job to check that PyPI serves the released files.
+
 ### Recovering a tag without a Release
 
 semantic-release pushes the release commit and the `vX.Y.Z` tag before it
@@ -359,6 +363,50 @@ attestations. A hand upload also carries no PEP 740 attestations on PyPI.
 false`: a second merge queues behind a running release rather than racing it
 or cancelling it.
 
+## `pypi-verify.yml` — check what PyPI serves
+
+`.github/workflows/pypi-verify.yml` runs after a caller's `pypi` job. It
+downloads the published Release's `SHA256SUMS` and checks that PyPI's JSON API
+lists every wheel and sdist in it, under its project and version, with the
+same sha256. A missing or different file fails the job. A file with no PEP
+740 provenance on PyPI (one uploaded by hand) is only a warning. PyPI's API
+can lag an upload, so a file not listed yet is asked for again, up to six
+times, ten seconds apart.
+
+The check needs no OIDC token, unlike the upload, so it can be a reusable
+workflow. It runs as a job of its own, so nothing but the upload holds the
+token. Add it to the caller's `release.yml`, after the `pypi` job:
+
+```yaml
+  pypi-verify:
+    name: PyPI
+    needs: [release, pypi]
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@<commit-sha> # main
+    permissions:
+      contents: read
+    with:
+      version: ${{ needs.release.outputs.version }}
+```
+
+Pin it by the same commit SHA as `plugin-release.yml`. Its check run shows up
+as `Release / PyPI / Check PyPI serves the released files`.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `version` | (required) | The released version without the leading `v`: the `release` job's `version` output. |
+| `python-version` | `"3.12"` | Python version handed to `actions/setup-python`. |
+
+The script, `pypi-check/verify_pypi_release.py`, is checked out at the
+workflow's own commit, as `release-tools/` is for `plugin-release.yml`. It
+uses only the standard library. After a hand upload, run the same check from
+a checkout of this repository:
+
+```bash
+gh release download vX.Y.Z --repo hegemony-sh/<plugin-repository> \
+  --pattern SHA256SUMS --dir /tmp/vX.Y.Z
+python3 pypi-check/verify_pypi_release.py /tmp/vX.Y.Z/SHA256SUMS
+```
+
 ## Checks
 
 CI runs on every pull request and every push to `main`: a Conventional Commits
@@ -368,6 +416,8 @@ installs `release-tools/` with `npm ci --ignore-scripts --engine-strict` on the
 `node-version` default, then dry-runs a release in a throwaway repository, so a
 lockfile that no longer installs, no longer runs on that Node.js, or no longer
 renders release notes fails the pull request rather than a plugin release.
+The PyPI check script is linted with ruff and tested with pytest against
+canned PyPI answers.
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how to run them locally, and
 [SECURITY.md](SECURITY.md) how to report a vulnerability.
 

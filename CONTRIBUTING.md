@@ -81,6 +81,8 @@ them green:
 uvx reuse@6.2.0 lint
 uvx zizmor@1.22.0 --offline .github/workflows
 (cd release-tools && npm ci --ignore-scripts --engine-strict --no-audit --no-fund)
+uvx ruff@0.17.7 check pypi-check && uvx ruff@0.17.7 format --check pypi-check
+uvx --python 3.12 pytest@9.2.0 -q -p no:cacheprovider pypi-check
 ```
 
 `pre-commit install` installs the hooks: REUSE, zizmor, the secret scan
