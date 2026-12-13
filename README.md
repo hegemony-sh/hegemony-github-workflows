@@ -370,8 +370,9 @@ downloads the published Release's `SHA256SUMS` and checks that PyPI's JSON API
 lists every wheel and sdist in it, under its project and version, with the
 same sha256. A missing or different file fails the job. A file with no PEP
 740 provenance on PyPI (one uploaded by hand) is only a warning. PyPI's API
-can lag an upload, so a file not listed yet is asked for again, up to six
-times, ten seconds apart.
+can lag an upload, so files not listed yet are asked for again, in up to six
+rounds ten seconds apart. The wait is shared by the whole release, so it stays
+under a minute however many files are missing.
 
 The check needs no OIDC token, unlike the upload, so it can be a reusable
 workflow. It runs as a job of its own, so nothing but the upload holds the

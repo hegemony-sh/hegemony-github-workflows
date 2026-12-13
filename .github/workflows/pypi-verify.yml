@@ -8,8 +8,8 @@
 # sha256. The upload uses skip-existing, so a run that uploaded nothing still
 # passes; this check is what says the files on PyPI are the released ones.
 # A file with no PEP 740 provenance (uploaded by hand) is a warning. PyPI's
-# API can lag the upload, so a file not listed yet is asked for again, a
-# bounded number of times. README.md in this repository states the contract.
+# API can lag the upload, so files not listed yet are asked for again, in a
+# bounded number of rounds shared by the whole release. README.md in this repository states the contract.
 #
 # Unlike the upload, this needs no OIDC token, so it can live here: a caller
 # runs it as a job of its own after its `pypi` job, and nothing but the
