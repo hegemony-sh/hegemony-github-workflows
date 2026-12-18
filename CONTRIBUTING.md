@@ -129,5 +129,6 @@ follows the rules in `.markdownlint-cli2.jsonc`
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
 `commitlint.config.mjs` holds the rules. The release is derived from them
-(see [Versions](README.md#versions)): `fix` and `perf` release a patch, `feat` a
-minor, and a breaking change a major; other types release nothing.
+(see [Versions](README.md#versions)): `fix`, `perf` and `revert` release a
+patch, `feat` a minor, and a breaking change a major; other types release
+nothing.
