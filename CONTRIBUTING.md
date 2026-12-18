@@ -128,5 +128,6 @@ follows the rules in `.markdownlint-cli2.jsonc`
 (`npx markdownlint-cli2 '*.md'`); CI does not run that check.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
-`commitlint.config.mjs` holds the rules. Nothing here is released from them:
-the type and scope only keep the history readable.
+`commitlint.config.mjs` holds the rules. The release is derived from them
+(see [Versions](README.md#versions)): `fix` and `perf` release a patch, `feat` a
+minor, and a breaking change a major; other types release nothing.

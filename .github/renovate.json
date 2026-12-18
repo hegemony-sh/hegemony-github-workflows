@@ -16,10 +16,11 @@
   },
   "packageRules": [
     {
-      "description": "release-tools/ is one semantic-release toolchain; its updates move together in one pull request, majors included, as the former Dependabot group did. separateMajorMinor is off here because Renovate would otherwise put major updates on a branch of their own.",
+      "description": "release-tools/ is one semantic-release toolchain; its updates move together in one pull request, majors included, as the former Dependabot group did. separateMajorMinor is off here because Renovate would otherwise put major updates on a branch of their own. Its commits are fix(deps), not chore(deps): callers run this lockfile, so .releaserc.json must release it as a patch (README.md, Versions), and the analyzer releases fix but not chore. GitHub Actions pin bumps stay chore(deps) and release nothing.",
       "matchManagers": ["npm"],
       "groupName": "release-tools",
-      "separateMajorMinor": false
+      "separateMajorMinor": false,
+      "semanticCommitType": "fix"
     },
     {
       "description": "Preset 10 needs conventional-changelog-writer 9, and the latest @semantic-release/release-notes-generator (14.1.1) still loads writer 8, so release notes fail to render. Drop this once a stable notes generator moves to writer 9; CI's release dry run proves the pair.",
