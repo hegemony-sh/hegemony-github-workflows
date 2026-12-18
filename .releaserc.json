@@ -1,0 +1,18 @@
+{
+  "$comment": "Releases of this repository itself (.github/workflows/release.yml), not of a plugin. A version is a git tag and a GitHub Release whose notes are the changelog; nothing is built and no file is committed, so the release needs no credential beyond the run's GITHUB_TOKEN. Breaking changes (feat!:, BREAKING CHANGE:) release a major: they mean a caller must change its uses: job, for example a removed or renamed input.",
+  "branches": ["main"],
+  "tagFormat": "v${version}",
+  "plugins": [
+    ["@semantic-release/commit-analyzer", { "preset": "conventionalcommits" }],
+    ["@semantic-release/release-notes-generator", { "preset": "conventionalcommits" }],
+    [
+      "@semantic-release/github",
+      {
+        "draftRelease": false,
+        "successComment": false,
+        "failComment": false,
+        "releasedLabels": false
+      }
+    ]
+  ]
+}

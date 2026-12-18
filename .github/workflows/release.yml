@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Releases this repository: a vX.Y.Z tag and a GitHub Release whose notes list
+# the Conventional Commits since the last tag. Callers pin a release's commit
+# with a `# vX.Y.Z` comment, so Renovate can propose the next release to them
+# and a reviewer can read its notes before merging the pin bump. A maintainer
+# starts it by hand, like the plugin releases: merges to main collect until
+# then. A dispatch on an already released tip finds nothing to release.
+#
+# semantic-release runs from release-tools/ at this same commit, with the
+# configuration in .releaserc.json. Nothing is committed, so the run's own
+# GITHUB_TOKEN is enough: it creates the tag and the Release, which the
+# protect-release-tags ruleset allows (it forbids only updating or deleting a
+# v* tag).
+
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Semantic Release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the tag and the GitHub Release
+    steps:
+      # Full history: semantic-release finds the last release from the tags
+      # reachable from main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # yq (mikefarah's, v4) is preinstalled on GitHub's Ubuntu runners. The
+      # same Node.js the callers' releases run release-tools/ on.
+      - name: Read the release workflow's Node.js default
+        id: node
+        run: |
+          version=$(yq '.on.workflow_call.inputs.node-version.default' .github/workflows/plugin-release.yml)
+          if [ -z "$version" ] || [ "$version" = null ]; then
+            echo "::error file=.github/workflows/plugin-release.yml::no default for the node-version input"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+
+      # Exactly the lockfile, with no lifecycle scripts, before any token is
+      # handed to a process.
+      - name: Install semantic-release
+        working-directory: release-tools
+        run: npm ci --ignore-scripts --engine-strict --no-audit --no-fund
+
+      # --extends layers release-notes.mjs under .releaserc.json, which keeps
+      # commit trailers out of breaking-change notes; .releaserc.json turns its
+      # draftRelease off, as there are no assets to attach.
+      - name: Run semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tools="$GITHUB_WORKSPACE/release-tools"
+          "$tools/node_modules/.bin/semantic-release" --extends "$tools/release-notes.mjs"

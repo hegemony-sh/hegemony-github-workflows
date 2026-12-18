@@ -9,9 +9,38 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Reusable GitHub Actions workflows shared by the Hegemony repositories.
 
-## `plugin-release.yml` — release a plugin repository on merge to `main`
+## Versions
 
-`.github/workflows/plugin-release.yml` is the release-on-merge pipeline of the
+This repository is released like the repositories that use it: each release
+is a `vX.Y.Z` tag with a GitHub Release whose notes list the changes since the
+previous one. The [releases page](https://github.com/hegemony-sh/hegemony-github-workflows/releases)
+is the changelog.
+
+The version tells a caller what a pin bump means:
+
+| Bump | When | What the caller does |
+|---|---|---|
+| Major | A caller must change its `uses:` job: an input, secret, output or required permission is removed or renamed, or the files a caller must contain change. | Read the notes and adapt its `release.yml` in the same pull request as the pin bump. |
+| Minor | Something new a caller may use, such as a new optional input. | Nothing; adopt the new feature when wanted. |
+| Patch | A fix, or a `release-tools/` lockfile update that changes nothing for the caller. | Nothing. |
+
+Callers pin a release by its commit SHA with the version as a comment (see
+[Pinning](#pinning)). A maintainer starts a release by hand, from `main`:
+
+```bash
+gh workflow run release.yml --repo hegemony-sh/hegemony-github-workflows --ref main
+```
+
+[semantic-release](https://semantic-release.gitbook.io/) runs from
+`release-tools/` at the same commit, with `.releaserc.json`. It derives the
+version from the Conventional Commits since the last tag, creates the tag and
+the Release, and commits nothing. A breaking commit (`feat!:` or a
+`BREAKING CHANGE:` footer) releases a major, so mark one whenever a caller has
+to change. A dispatch with nothing releasable since the last tag does nothing.
+
+## `plugin-release.yml` — release a plugin repository
+
+`.github/workflows/plugin-release.yml` is the release pipeline of the
 five plugin repositories (`hegemony-audit-sink-plugins`,
 `hegemony-inventory-plugins`, `hegemony-notification-plugins`,
 `hegemony-secret-plugins`, `hegemony-step-plugins`). It is the same approach the host platform uses in
@@ -20,14 +49,16 @@ reads the Conventional Commits since the last tag, derives the next version,
 and only then bumps, builds, commits, tags and publishes. When nothing since
 the last tag is releasable the run ends without a release.
 
+A maintainer starts a release by hand (`task release:run` in the plugin
+repository, which runs `gh workflow run release.yml --ref main`). Merges to
+`main` collect until then.
+
 ### Calling it
 
 ```yaml
 name: Release
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions: {}
@@ -35,8 +66,9 @@ permissions: {}
 jobs:
   release:
     name: Release
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@<commit-sha> # main
+    # semantic-release releases from main only.
+    if: github.ref == 'refs/heads/main'
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@<commit-sha> # vX.Y.Z
     permissions:
       contents: read
       id-token: write
@@ -53,16 +85,28 @@ repositories that released something, `Release / Attest Release Assets`.
 
 ### Pinning
 
-Callers reference this workflow by a full commit SHA, never by branch: the
-called code receives the release credential and the release job's write permission,
-so what runs must be exactly what was reviewed. The trailing `# main` comment
-says which branch the pin was taken from. A change merged here changes no
-caller: it reaches one only when that caller bumps the SHA in its `release.yml`,
-in a pull request reviewed there (the
-`git ls-remote https://github.com/hegemony-sh/hegemony-github-workflows main` line
-gives the current head). The release toolchain in `release-tools/` is
-checked out at that same SHA, so a pin bump moves the workflow and its
-dependency lockfile together.
+Callers reference this workflow by the full commit SHA of a release, never
+by a tag or branch name: the called code receives the release credential and
+the release job's write permission, so what runs must be exactly what was
+reviewed, and a SHA cannot be moved. The trailing `# vX.Y.Z` comment names the
+release the SHA belongs to:
+
+```bash
+git ls-remote https://github.com/hegemony-sh/hegemony-github-workflows 'refs/tags/vX.Y.Z'
+```
+
+A change merged here changes no caller: it reaches one only when that caller
+bumps the pin in its `release.yml`, in a pull request reviewed there. Renovate's
+`github-actions` manager reads the version comment and proposes each new
+release as such a pull request, SHA and comment together, with the release
+notes in its description; the [Versions](#versions) table says what a major
+bump asks of the caller. Pin `pypi-verify.yml` to the same release. The release
+toolchain in `release-tools/` is checked out at that same SHA, so a pin bump
+moves the workflow and its dependency lockfile together.
+
+A pin with a `# main` comment (from before the first release) tracks the
+branch instead: Renovate proposes every new commit on `main`. Replace it with a
+release pin to get versioned updates.
 
 ### Inputs
 
@@ -382,14 +426,14 @@ token. Add it to the caller's `release.yml`, after the `pypi` job:
   pypi-verify:
     name: PyPI
     needs: [release, pypi]
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@<commit-sha> # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@<commit-sha> # vX.Y.Z
     permissions:
       contents: read
     with:
       version: ${{ needs.release.outputs.version }}
 ```
 
-Pin it by the same commit SHA as `plugin-release.yml`. Its check run shows up
+Pin it by the same release as `plugin-release.yml`. Its check run shows up
 as `Release / PyPI / Check PyPI serves the released files`.
 
 | Input | Default | Meaning |
