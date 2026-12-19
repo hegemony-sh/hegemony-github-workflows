@@ -59,10 +59,14 @@ platform's
 
 ## Changes reach callers by pin
 
-The plugin repositories call `plugin-release.yml` by a full commit SHA, and the
-workflow checks out `release-tools/` at that same SHA. Merging a pull request
-here therefore changes no caller: it takes effect in a plugin repository only
-when that repository bumps its pin, in a pull request reviewed there. The
+The plugin repositories call `plugin-release.yml` by the full commit SHA of a
+release of this repository, and the workflow checks out `release-tools/` at
+that same SHA. Merging a pull request here therefore changes no caller: it
+takes effect in a plugin repository only after a release, when that repository
+bumps its pin, in a pull request reviewed there. Write commit messages for the
+callers: the release notes are built from them, and a change a caller must
+adapt to is a breaking change (`feat!:` or a `BREAKING CHANGE:` footer), which
+releases a major. See [Versions](README.md#versions). The
 workflow receives the callers' release App key and mints write tokens with
 it, so review a change to it as code that runs with that credential. Keep the [README](README.md), which states the
 inputs, secrets and permissions, in step with the workflow, and pin every
@@ -124,5 +128,7 @@ follows the rules in `.markdownlint-cli2.jsonc`
 (`npx markdownlint-cli2 '*.md'`); CI does not run that check.
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/);
-`commitlint.config.mjs` holds the rules. Nothing here is released from them:
-the type and scope only keep the history readable.
+`commitlint.config.mjs` holds the rules. The release is derived from them
+(see [Versions](README.md#versions)): `fix`, `perf` and `revert` release a
+patch, `feat` a minor, and a breaking change a major; other types release
+nothing.

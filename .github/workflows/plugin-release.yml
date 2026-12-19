@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Shared release workflow for the Hegemony plugin repositories
-# (hegemony-*-plugins). A caller runs it on every push to main. semantic-release
+# (hegemony-*-plugins). A maintainer starts it from main by hand. semantic-release
 # reads the Conventional Commits since the last tag, decides whether anything
 # is releasable and, if so, bumps every package, refreshes uv.lock, builds the
 # wheels, writes CHANGELOG.md, commits, tags and publishes a GitHub Release
